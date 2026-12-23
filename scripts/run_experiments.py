@@ -75,7 +75,10 @@ def parse_ground_truth(lst_path: Path) -> pd.DataFrame:
 
 
 def resolve_image_root(sample_rel: str) -> Path:
-    candidates = [RAW_DIR] + [p for p in RAW_DIR.iterdir() if p.is_dir()]
+    candidates = [
+        RAW_DIR,
+        RAW_DIR / "CellCycle" / "CellCycle",
+    ] + [p for p in RAW_DIR.iterdir() if p.is_dir()]
     for root in candidates:
         if (root / sample_rel).exists():
             return root
@@ -188,7 +191,8 @@ def main() -> None:
 
     img_root = resolve_image_root(meta_df["ch3_rel"].iloc[0])
     print(f"Resolved BBBC048 image root: {img_root}")
-    print(f"Extracting BF (Ch3, polarity=dark) and DF (Ch6, polarity=bright) features for {len(meta_df):,} cells...")
+    print(f"Using Ch3 (brightfield) + Ch6 (darkfield/SSC); EXCLUDING Ch4 (DNA fluorescence stain) to prevent leakage.")
+    print(f"Extracting features for {len(meta_df):,} cells...")
 
     bf_rows, df_rows, ids, labels = [], [], [], []
     bf_times, df_times = [], []
@@ -199,7 +203,7 @@ def main() -> None:
         if bf_img is None or df_img is None:
             continue
         bf_f, t_bf = extract_channel_features(bf_img, prefix="bf", polarity="auto")
-        df_f, t_df = extract_channel_features(df_img, prefix="df", polarity="bright")
+        df_f, t_df = extract_channel_features(df_img, prefix="df", polarity="auto")
         bf_rows.append(bf_f)
         df_rows.append(df_f)
         bf_times.append(t_bf)
