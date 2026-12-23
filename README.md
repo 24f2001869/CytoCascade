@@ -96,9 +96,11 @@ To compare classical interpretable features against end-to-end multimodal repres
 
 ## Limitations
 
-1. **Possible fluorescence bleed-through:** As noted by the original BBBC048 authors, fluorescence signal can bleed into brightfield/darkfield channels; results do not prove performance on genuinely unstained live cells.
-2. **Offline images only:** Adaptive gating estimates *computational feature-extraction and inference savings*, not physical image-acquisition or microfluidic sorting speedups.
-3. **Extreme rare-class variance:** With only **3 `Anaphase`**, **5 `Telophase`**, and **14 `Metaphase`** test cells, single-cell misclassifications shift rare-class recall dramatically.
+1. **CNN gating latency overhead:** In batched CPU inference, Strategy **D** (`2.067 ms/cell`) was **slower** than always running the fused Dual-Stream CNN (`C`, `1.925 ms/cell`) because it invokes a separate BF-only network before passing uncertain cells through the unshared Dual-Stream network. Do **not** interpret `D` as a measured wall-clock speedup; sharing the BF encoder backbone is required to realize true compute savings.
+2. **Small margin over random gating:** The macro-F1 improvement of confidence gating (`D`) over matched-budget random escalation (`E`) is modest (`+0.0045` for LogReg, `+0.0058` for CNN) on a single stratified split; multi-seed repeats and confidence intervals are needed to establish statistical robustness.
+3. **Possible fluorescence bleed-through:** As noted by the original BBBC048 authors, fluorescence signal can bleed into brightfield/darkfield channels; results do not prove performance on genuinely unstained live cells.
+4. **Offline images only:** Adaptive gating evaluates *potential channel-acquisition/compute trade-offs* on pre-acquired images, not physical image-acquisition or microfluidic sorting speedups.
+5. **Extreme rare-class variance:** With only **3 `Anaphase`**, **5 `Telophase`**, and **14 `Metaphase`** test cells, single-cell misclassifications shift rare-class recall dramatically.
 
 ## Reproducibility
 
