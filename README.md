@@ -59,12 +59,40 @@ Full table (including Random Forest, which collapses to `0.00` recall on all fou
 
 ![Normalized confusion matrix for balanced LogReg Strategy D](results/figures/confusion_matrix_gated.png)
 
+### 3. Lightweight Dual-Stream CNN & Post-Hoc Calibration (PyTorch + ONNX)
+
+To compare classical interpretable features against end-to-end multimodal representation learning on the **exact same 6,454-cell test split** (`Ch4` DNA fluorescence strictly excluded), we trained three compact CPU-friendly CNNs (6 epochs, `batch_size=256`, AdamW, cosine LR, tempered inverse-frequency weights `power=0.5`, paired rotation/flip augmentation):
+
+- **BF-only CNN (`Ch3`):** 23,863 parameters
+- **DF-only CNN (`Ch6`):** 23,863 parameters
+- **Dual-Stream CNN (`Ch3 + Ch6`):** 55,527 parameters · exported to [`models/dual_stream_cycle.onnx`](models/dual_stream_cycle.onnx) (43.9 KB)
+
+| Strategy | Macro-F1 | DF Escalation (%) | Latency (ms/cell) | Val Temp T | Val Threshold τ | ECE | Brier |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **A** `bf_only` | 0.289 | 0.0% | 1.138 | 0.609 | — | 0.017 | 0.402 |
+| **B** `df_only` | 0.234 | 100.0% | 1.008 | 0.534 | — | 0.020 | 0.483 |
+| **C** `both_always` | **0.297** | 100.0% | 1.925 | 0.630 | — | **0.013** | **0.385** |
+| **D** `confidence_gated` | **0.297** | 48.3% | 2.067 | 0.609 | 0.709 | 0.020 | 0.387 |
+| **E** `random_matched_budget` | 0.291 | 48.3% | 2.067 | 0.609 | — | 0.014 | 0.395 |
+
+- **Post-hoc Temperature Scaling (Dual-Stream CNN):** reduces test-set Expected Calibration Error by **88.2%** (`0.1089 → 0.0128`, `T = 0.630`).
+- **Dynamic gating recovery:** Strategy **D** captures **96.3%** of the full `A → C` macro-F1 gain at **48.3%** DF escalation, outperforming matched-budget random escalation (**E**) by **+0.0058** macro-F1.
+- Full tables: [`results/tables/cnn_strategy_summary.csv`](results/tables/cnn_strategy_summary.csv) · [`results/tables/cnn_per_class_recall.csv`](results/tables/cnn_per_class_recall.csv)
+
+![CNN training loss and validation macro-F1](results/figures/cnn_training_curves.png)
+
+![Reliability diagram before and after temperature scaling](results/figures/cnn_calibration_reliability.png)
+
+![Classical vs Dual-Stream CNN accuracy-cost comparison](results/figures/cnn_ablation_and_gating.png)
+
+![Normalized confusion matrix for Dual-Stream CNN](results/figures/cnn_confusion_matrix.png)
+
 ## Key Scientific Findings
 
 1. **Darkfield (`Ch6`) adds genuine complementary signal:** For balanced Logistic Regression, fusing `Ch6` with `Ch3` raises macro-F1 from **0.320 → 0.353** and doubles `Metaphase` recall (**0.214 → 0.429**, n=14 test cells).
-2. **Matched-budget random baseline (`E`) is essential:** Confidence-gated escalation (`D`) achieves **0.337** macro-F1 at 46.8% escalation, only **+0.0045** above random escalation (`E`, **0.332**). Reporting `D` without `E` would overstate the benefit of naive max-softmax gating.
-3. **Class-imbalance behavior:** Despite `class_weight="balanced"`, Random Forest collapses to **0.00 recall** on every mitotic stage (`Prophase`, `Metaphase`, `Anaphase`, `Telophase`), whereas balanced Logistic Regression retains substantial rare-class sensitivity.
-4. **Latency is feature-extraction dominated:** Feature extraction (~2.7 ms/cell per channel) is >100× slower than classifier inference (~0.001–0.043 ms/cell), confirming why measuring both separately is critical.
+2. **Matched-budget random baseline (`E`) is essential:** Confidence-gated escalation (`D`) achieves **0.337** macro-F1 at 46.8% escalation (+0.0045 above `E`) for classical LogReg, and **0.297** at 48.3% escalation (+0.0058 above `E`) for the calibrated Dual-Stream CNN.
+3. **Honest classical vs. deep-learning trade-off:** Under a 6-epoch CPU budget with tempered class weights (`power=0.5`), the compact Dual-Stream CNN achieves **better calibration (`ECE = 0.013` vs `0.022`)** and **lower Brier score (`0.385` vs `0.470`)**, while balanced Logistic Regression retains **higher rare-class macro-F1 (`0.353` vs `0.297`)** because both Random Forest and short-trained CNN collapse mitotic stages onto `G2`.
+4. **Latency is feature-extraction dominated for classical pipelines:** Classical feature extraction (~2.7 ms/cell per channel) is >100× slower than linear/tree inference (~0.001–0.043 ms/cell), whereas end-to-end CNN inference runs in ~1.0–1.9 ms/cell directly on 64×64 image tensors.
 
 ## Limitations
 
@@ -83,6 +111,9 @@ python scripts/run_experiments.py --max-escalation 0.5 --seed 42
 
 # 3. Regenerate polished publication figures from cached features
 python scripts/plot_results.py
+
+# 4. Train lightweight BF, DF, and Dual-Stream CNNs with temperature scaling and ONNX export
+python -u scripts/train_cnn.py --epochs 6 --batch-size 256 --lr 0.003 --max-escalation 0.5 --seed 42
 ```
 
 ## References
