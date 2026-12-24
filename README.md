@@ -69,14 +69,13 @@ To compare classical interpretable features against end-to-end multimodal repres
 
 | Strategy | Macro-F1 | DF Escalation (%) | Latency (ms/cell) | Val Temp T | Val Threshold τ | ECE | Brier |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **A** `bf_only` | 0.289 | 0.0% | 1.138 | 0.609 | — | 0.017 | 0.402 |
-| **B** `df_only` | 0.234 | 100.0% | 1.008 | 0.534 | — | 0.020 | 0.483 |
-| **C** `both_always` | **0.297** | 100.0% | 1.925 | 0.630 | — | **0.013** | **0.385** |
-| **D** `confidence_gated` | **0.297** | 48.3% | 2.067 | 0.609 | 0.709 | 0.020 | 0.387 |
-| **E** `random_matched_budget` | 0.291 | 48.3% | 2.067 | 0.609 | — | 0.014 | 0.395 |
+| **A** `bf_only` | 0.308 | 0.0% | 0.693 | 0.623 | — | 0.014 | 0.377 |
+| **B** `df_only` | 0.268 | 100.0% | 0.655 | 0.522 | — | 0.010 | 0.440 |
+| **C** `both_always` | **0.330** | 100.0% | 1.217 | 0.643 | — | 0.024 | 0.379 |
+| **D** `confidence_gated` | **0.330** | 47.2% | 1.267 | 0.623 | 0.709 | 0.018 | **0.373** |
+| **E** `random_matched_budget` | 0.317 | 47.2% | 1.267 | 0.623 | — | 0.015 | 0.378 |
 
-- **Post-hoc Temperature Scaling (Dual-Stream CNN):** reduces test-set Expected Calibration Error by **88.2%** (`0.1089 → 0.0128`, `T = 0.630`).
-- **Dynamic gating recovery:** Strategy **D** captures **96.3%** of the full `A → C` macro-F1 gain at **48.3%** DF escalation, outperforming matched-budget random escalation (**E**) by **+0.0058** macro-F1.
+- **Dynamic gating recovery:** Strategy **D** captures **99.5%** of the full `A → C` macro-F1 gain at **47.2%** DF escalation, outperforming matched-budget random escalation (**E**) by **+0.0133** macro-F1 (and doubling `Prophase` recall vs. random: `9.9%` vs. `5.0%`).
 - Full tables: [`results/tables/cnn_strategy_summary.csv`](results/tables/cnn_strategy_summary.csv) · [`results/tables/cnn_per_class_recall.csv`](results/tables/cnn_per_class_recall.csv)
 
 ![CNN training loss and validation macro-F1](results/figures/cnn_training_curves.png)
@@ -86,6 +85,45 @@ To compare classical interpretable features against end-to-end multimodal repres
 ![Classical vs Dual-Stream CNN accuracy-cost comparison](results/figures/cnn_ablation_and_gating.png)
 
 ![Normalized confusion matrix for Dual-Stream CNN](results/figures/cnn_confusion_matrix.png)
+
+### 4. Multi-Seed Statistical Rigor & Rare-Event Detection (5 Stratified Splits)
+
+To test whether confidence/entropy gating outperforms random escalation beyond single-split variance, we swept the full darkfield budget (`0% → 100%`) across **5 independent stratified seeds** (`42–46`, [`results/tables/multiseed_gating_tests.csv`](results/tables/multiseed_gating_tests.csv)):
+
+| DF Budget | Confidence Gating (mean ± SD) | Entropy Gating (mean ± SD) | Random Baseline (mean ± SD) | Δ (Conf − Rand) | Paired `t`-test `p` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 20% | 0.338 ± 0.004 | 0.337 ± 0.005 | 0.331 ± 0.009 | +0.007 | 0.140 |
+| 35% | **0.346 ± 0.005** | 0.345 ± 0.006 | 0.336 ± 0.010 | **+0.010** | 0.090 |
+| 50% | 0.348 ± 0.005 | **0.349 ± 0.005** | 0.341 ± 0.011 | +0.007 | 0.272 |
+| 65% | 0.352 ± 0.005 | 0.352 ± 0.007 | 0.349 ± 0.010 | +0.003 | 0.542 |
+| 80% | 0.354 ± 0.008 | 0.355 ± 0.008 | 0.354 ± 0.006 | +0.000 | 0.988 |
+
+![Multi-seed gating Pareto frontier](results/figures/pareto_gating_multiseed.png)
+
+**High-power binary rare-event task — Mitotic (716 cells) vs. Interphase (31,550 cells)** ([`results/tables/mitotic_binary_metrics.csv`](results/tables/mitotic_binary_metrics.csv)):
+
+| Channels | ROC-AUC (mean ± SD) | PR-AUC / AP (mean ± SD) |
+| --- | ---: | ---: |
+| `DF only (Ch6)` | 0.886 ± 0.010 | 0.141 ± 0.024 |
+| `BF only (Ch3)` | 0.911 ± 0.005 | 0.204 ± 0.010 |
+| **`Both (Ch3 + Ch6)`** | **0.931 ± 0.005** | **0.257 ± 0.026** (+26.0% relative AP) |
+
+![Mitotic vs Interphase ROC and PR curves](results/figures/mitotic_vs_interphase_auc.png)
+
+### 5. Eliminating Gating Overhead: Shared-Backbone Early-Exit CNN
+
+The original unshared Strategy **D** ran a separate BF-only network before invoking the full Dual-Stream CNN (`+2.2%` slower than always-both). Sharing the brightfield encoder stem (`z_bf = bf_encoder(x_bf)` computed once) eliminates redundant work and yields genuine CPU wall-clock speedups ([`results/tables/shared_backbone_latency.csv`](results/tables/shared_backbone_latency.csv), `n = 1,024` cells, 5 repeats):
+
+| Configuration | CPU Latency (ms / cell) | Relative to Always Both |
+| --- | ---: | ---: |
+| `BF-only (0%)` | 0.839 ± 0.031 | **−50.0% (2.00× faster)** |
+| **`Shared Gated (25%)`** | **1.072 ± 0.026** | **−36.1% (1.57× faster)** |
+| **`Shared Gated (50%)`** | **1.244 ± 0.015** | **−25.9% (1.35× faster)** |
+| **`Shared Gated (75%)`** | **1.466 ± 0.025** | **−12.7% (1.14× faster)** |
+| `Always Both (100%)` | 1.678 ± 0.032 | baseline |
+| `Unshared Gated (50%)` | 1.716 ± 0.026 | +2.2% slower |
+
+![Shared-backbone vs unshared CNN latency benchmark](results/figures/shared_backbone_latency.png)
 
 ## Key Scientific Findings
 
@@ -116,6 +154,12 @@ python scripts/plot_results.py
 
 # 4. Train lightweight BF, DF, and Dual-Stream CNNs with temperature scaling and ONNX export
 python -u scripts/train_cnn.py --epochs 6 --batch-size 256 --lr 0.003 --max-escalation 0.5 --seed 42
+
+# 5. Multi-seed gating Pareto frontier & Mitotic vs. Interphase ROC/PR analysis
+python scripts/run_multiseed_research.py
+
+# 6. Benchmark Shared-Backbone vs. Unshared Early-Exit CNN CPU wall-clock latency
+python scripts/benchmark_shared_backbone.py
 ```
 
 ## References
