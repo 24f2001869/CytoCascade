@@ -1,4 +1,4 @@
-# gated-cytometry
+# CytoCascade
 
 **Confidence-Aware Optical Channel Fusion for Efficient Single-Cell Cycle Phenotyping**
 
